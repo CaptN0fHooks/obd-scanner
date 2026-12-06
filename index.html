@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0e1013">
+<title>IS250 Scanner</title>
+<style>
+  :root {
+    --bg: #0e1013; --card: #181b20; --line: #262a31; --text: #eef0f3; --dim: #8b929c;
+    --pass: #2fbf71; --warn: #f2b33d; --fail: #ef4f4f; --accent: #4f8cff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    padding: env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 24px);
+  }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 2px 12px; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.3px; }
+  .conn { font-size: 13px; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+  .dot.on { background: var(--pass); }
+
+  .btn {
+    display: block; width: 100%; border: 0; border-radius: 14px; padding: 18px;
+    font-family: inherit; font-weight: 600; font-size: 18px; line-height: 1; color: #fff; background: var(--accent); margin: 10px 0;
+  }
+  .btn:active { opacity: .8; }
+  .btn:disabled { opacity: .45; }
+  .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--dim); font-size: 15px; padding: 14px; }
+  .btn.danger { background: transparent; border: 1px solid #5a2a2a; color: var(--fail); font-size: 15px; padding: 14px; }
+
+  .status { text-align: center; color: var(--dim); font-size: 14px; min-height: 20px; margin: 4px 0 10px; }
+  .status.err { color: var(--fail); }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 12px 0; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--dim); margin: 0 0 10px; font-weight: 600; }
+
+  .verdict { border-width: 2px; }
+  .verdict.pass { border-color: var(--pass); } .verdict.warn { border-color: var(--warn); } .verdict.fail { border-color: var(--fail); }
+  .verdict .big { font-size: 22px; font-weight: 700; margin-bottom: 6px; }
+  .verdict.pass .big { color: var(--pass); } .verdict.warn .big { color: var(--warn); } .verdict.fail .big { color: var(--fail); }
+  .verdict p { margin: 0; color: var(--dim); font-size: 15px; }
+
+  .code { border-top: 1px solid var(--line); padding: 12px 0; }
+  .code:first-of-type { border-top: 0; padding-top: 0; }
+  .code-head { display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+  .pill { font: 700 15px/1 ui-monospace, Menlo, monospace; padding: 7px 9px; border-radius: 8px; background: #23272e; white-space: nowrap; }
+  .pill.high { background: rgba(239,79,79,.18); color: #ff8a8a; }
+  .pill.med { background: rgba(242,179,61,.16); color: #ffd27a; }
+  .pill.low { background: rgba(79,140,255,.16); color: #9dbdff; }
+  .code-title { font-weight: 600; }
+  .code-tag { font-size: 12px; color: var(--dim); margin-top: 2px; }
+  .code-body { display: none; margin-top: 12px; font-size: 15px; }
+  .code.open .code-body { display: block; }
+  .code-body h3 { font-size: 13px; color: var(--dim); text-transform: uppercase; letter-spacing: .5px; margin: 14px 0 6px; }
+  .code-body ol, .code-body ul { margin: 0; padding-left: 20px; }
+  .code-body li { margin: 4px 0; }
+  .note { background: #1f232a; border-radius: 10px; padding: 10px 12px; margin-top: 12px; font-size: 14px; color: #c9ced6; }
+  .lookup { display: inline-block; margin-top: 12px; color: var(--accent); text-decoration: none; font-size: 15px; }
+
+  .mon { display: flex; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--line); font-size: 15px; }
+  .mon:first-of-type { border-top: 0; }
+  .ok { color: var(--pass); font-weight: 600; } .no { color: var(--warn); font-weight: 600; }
+  .empty { color: var(--dim); font-size: 15px; }
+
+  details.log { margin-top: 24px; color: var(--dim); font-size: 13px; }
+  details.log pre { white-space: pre-wrap; word-break: break-all; background: #0a0b0d; border: 1px solid var(--line); border-radius: 10px; padding: 10px; max-height: 300px; overflow: auto; font-size: 12px; }
+  .hidden { display: none; }
+  .demo-banner { text-align: center; font-size: 13px; color: var(--warn); margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>IS250 Scanner</h1>
+  <div class="conn"><span id="dot" class="dot"></span><span id="connText">Not connected</span></div>
+</header>
+
+<button id="connectBtn" class="btn">Connect to adapter</button>
+<button id="scanBtn" class="btn hidden">Scan car</button>
+<div id="status" class="status">Plug in the adapter, turn the key to ON, then tap Connect.</div>
+<div id="demoBanner" class="demo-banner hidden">Demo mode — sample data, not your car</div>
+
+<div id="results" class="hidden">
+  <div id="verdict" class="card verdict"></div>
+
+  <div class="card">
+    <h2>Trouble codes</h2>
+    <div id="codes"></div>
+  </div>
+
+  <div class="card">
+    <h2>Smog readiness monitors</h2>
+    <div id="monitors"></div>
+  </div>
+
+  <button id="clearBtn" class="btn danger hidden">Clear codes…</button>
+</div>
+
+<button id="demoBtn" class="btn ghost">Try demo (no adapter needed)</button>
+
+<details class="log">
+  <summary>Connection log</summary>
+  <pre id="log"></pre>
+  <button id="copyLog" class="btn ghost">Copy log</button>
+</details>
+
+<script src="codes.js"></script>
+<script src="obd.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
