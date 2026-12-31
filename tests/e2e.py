@@ -1,6 +1,6 @@
-import json, sys
+# End-to-end test: headless Chromium + simulated Vgate iCar Pro BLE on a CAN-bus IS250 (tests/sim.js)
+import json, os, sys
 from playwright.sync_api import sync_playwright
-import os
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIM = open(os.path.join(HERE, 'sim.js')).read()
 URL = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
@@ -8,7 +8,6 @@ OUT = os.environ.get('SHOT_DIR', '/tmp')
 results = []
 def check(name, cond, extra=''):
     results.append((name, bool(cond))); print(('PASS ' if cond else 'FAIL ') + name, extra)
-
 def page_with(p, init=None):
     b = p.chromium.launch()
     pg = b.new_page(viewport={'width': 412, 'height': 915}, device_scale_factor=2)
@@ -17,81 +16,109 @@ def page_with(p, init=None):
     pg.on('dialog', lambda d: d.accept())
     pg.goto(URL)
     return b, pg, errs
+SCANNED = "document.getElementById('status').textContent.startsWith('Scanned')"
+def tab(pg, name): pg.click(f'.tabs [data-tab={name}]'); pg.wait_for_timeout(150)
 
 with sync_playwright() as p:
-    # 1. Normal connect + scan
+    # 1. Full flow
     b, pg, errs = page_with(p)
-    pg.click('#connectBtn')
-    pg.wait_for_selector('#verdict .big', timeout=15000)
-    v = pg.inner_text('#verdict .big'); codes = pg.inner_text('#codes'); veh = pg.inner_text('#vehicle')
-    check('scan verdict fail', 'FAIL' in v, v)
-    check('stored codes', 'P0171' in codes and 'P0174' in codes)
-    check('pending code', 'P0420' in codes)
-    check('freeze frame', 'freeze frame' in codes.lower() and '248°F' in codes and '812 rpm' in codes, '')
-    check('VIN decoded', 'JTHBK262X72012345' in veh, veh.replace('\n', ' | '))
-    check('battery', '14.1 V' in veh and 'charging OK' in veh)
-    check('drive since cleared', '60' in veh and '14' in veh)
-    check('used fast CAN path', pg.evaluate("__SIM.log.includes('ATSP6') && !__SIM.log.includes('ATSP0')"))
+    pg.click('#connectBtn'); pg.wait_for_function(SCANNED, timeout=30000)
+    log = pg.text_content('#log')
+    check('dial verdict', pg.inner_text('#dialValue') == 'Fail', pg.inner_text('#dialValue'))
+    check('modules discovered', 'Found 2 module' in log)
+    check('fast polling detected', 'Fast polling on' in log)
+    check('fast CAN init', pg.evaluate("__SIM.log.includes('ATSP6') && !__SIM.log.includes('ATSP0')"))
     check('picker filtered', pg.evaluate("!!__SIM.lastOpts.filters"))
-    check('history saved', 'P0171' in pg.inner_text('#history'))
-    check('connected UI', pg.is_visible('#scanBtn') and not pg.is_visible('#connectBtn') and not pg.is_visible('#showAll'))
-    pg.screenshot(path=os.path.join(OUT, 'e2e-scan.png'), full_page=True)
-    # live
-    pg.click('#liveBtn'); pg.wait_for_selector('#live .tile', timeout=8000); pg.wait_for_timeout(1500)
-    live = pg.inner_text('#live')
-    check('live data', '750' in live and '189' in live, live.replace('\n', ' '))
-    check('trim hint', 'high' in pg.inner_text('#liveHint'))
-    pg.screenshot(path=os.path.join(OUT, 'e2e-live.png'))
-    pg.click('#liveBtn'); pg.wait_for_timeout(700)
-    check('live stopped', not pg.is_visible('#liveCard'))
-    # share (no navigator.share in headless → clipboard path; just ensure no crash)
+    check('readouts', pg.inner_text('#roMil .n') == 'On' and pg.inner_text('#roCodes .n') == '3', pg.inner_text('#readouts').replace('\n', ' | '))
+    veh = pg.inner_text('#vehicle')
+    check('VIN', 'JTHBK262X72012345' in veh)
+    check('battery', '14.1 V' in veh and 'charging OK' in veh)
+    check('modules listed', 'Engine computer' in veh and 'Transmission computer' in veh, veh.replace('\n', ' | '))
+    check('fuel loop', 'Closed loop' in veh)
+    check('badge', pg.inner_text('#codeBadge') == '3')
+    pg.screenshot(path=os.path.join(OUT, 'e2e-overview.png'), full_page=True)
+    tab(pg, 'codes'); codes = pg.inner_text('#codes')
+    check('codes', all(c in codes for c in ['P0171', 'P0174', 'P0420']))
+    check('module attribution', 'Engine computer' in codes)
+    check('difficulty', 'Moderate DIY' in codes)
+    pg.click('.code-item >> nth=0'); pg.wait_for_timeout(400)
+    sheet = pg.inner_text('#sheet')
+    check('sheet freeze frame', 'When the light came on' in sheet and '248°F' in sheet and '812 rpm' in sheet)
+    pg.click('.checklist input >> nth=0'); pg.click('#sheetClose'); pg.wait_for_timeout(350)
+    pg.click('.code-item >> nth=0'); pg.wait_for_timeout(350)
+    check('checklist persists', pg.is_checked('.checklist input >> nth=0'))
+    pg.click('#sheetClose'); pg.wait_for_timeout(350)
+    tab(pg, 'smog')
+    mis = pg.inner_text('#misfire'); tests = pg.inner_text('#tests')
+    check('misfire per cylinder', 'Cylinder 3 has the most misfires' in mis and '18' in mis, mis.replace('\n', ' ')[:120])
+    check('self-tests', 'Catalyst bank 1' in tests and 'Catalyst bank 2' in tests and 'Close' in tests, tests.replace('\n', ' ')[:160])
+    check('readiness ring', pg.inner_text('#ringV') == 'Fail')
+    pg.screenshot(path=os.path.join(OUT, 'e2e-smog.png'), full_page=True)
+    tab(pg, 'live'); pg.click('#liveBtn'); pg.wait_for_timeout(2500)
+    check('live gauges', pg.inner_text('#gRpmV') == '750' and pg.inner_text('#gTempV') == '189')
+    check('extra sensors', 'Rear O2 B1' in pg.inner_text('#allSensors') and 'Catalyst temp B1' in pg.inner_text('#allSensors'))
+    rate = pg.inner_text('#rate'); check('batched polling', 'batched' in rate, rate)
+    check('multi-PID used', pg.evaluate("__SIM.log.some(c => /^01(..){2,6}1$/.test(c))"))
+    pg.click('#recBtn'); pg.wait_for_timeout(1500); pg.click('#recBtn')
+    check('recording', 'rows saved' in pg.inner_text('#recBtn') and pg.is_enabled('#exportBtn'), pg.inner_text('#recBtn'))
+    with pg.expect_download() as dl: pg.click('#exportBtn')
+    csv = open(dl.value.path()).read(); check('CSV export', csv.startswith('time,RPM') and csv.count('\n') >= 3, csv.split('\n')[0][:80])
+    pg.screenshot(path=os.path.join(OUT, 'e2e-live.png'), full_page=True)
+    pg.click('#liveBtn'); tab(pg, 'overview')
     pg.context.grant_permissions(['clipboard-read', 'clipboard-write'])
     pg.click('#shareBtn'); pg.wait_for_timeout(300)
-    # clear
-    pg.click('#clearBtn'); pg.wait_for_function("document.getElementById('status').textContent.includes('cleared')", timeout=15000)
-    v2 = pg.inner_text('#verdict .big')
-    check('clear → not ready', 'Not ready' in v2, v2)
+    rep = pg.evaluate("navigator.clipboard.readText()")
+    check('share report', 'Misfires this drive' in rep and 'Self-tests' in rep and 'engine computer' in rep)
+    tab(pg, 'codes'); pg.click('#clearBtn'); pg.wait_for_function("document.getElementById('status').textContent.includes('cleared')", timeout=30000)
+    check('clear → not ready', pg.inner_text('#dialValue') == 'Not ready', pg.inner_text('#dialValue'))
     check('codes gone', 'No trouble codes' in pg.inner_text('#codes'))
+    tab(pg, 'history'); check('history', pg.locator('#history li').count() >= 2)
     check('no page errors (main)', not errs, errs)
     b.close()
 
-    # 2. Dead primary channel → falls back to second service
+    # 2. Adapter without multi-PID or count suffix → graceful fallback
+    b, pg, errs = page_with(p, {'noMulti': True, 'noSuffix': True})
+    pg.click('#connectBtn'); pg.wait_for_function(SCANNED, timeout=30000)
+    tab(pg, 'live'); pg.click('#liveBtn'); pg.wait_for_timeout(3500)
+    check('fallback live works', pg.inner_text('#gRpmV') == '750' and 'batched' not in pg.inner_text('#rate'), pg.inner_text('#rate'))
+    check('no page errors (fallback)', not errs, errs)
+    b.close()
+
+    # 3. Dead primary channel
     b, pg, errs = page_with(p, {'deadPrimary': True})
-    pg.click('#connectBtn'); pg.wait_for_selector('#verdict .big', timeout=20000)
+    pg.click('#connectBtn'); pg.wait_for_function(SCANNED, timeout=40000)
     check('channel fallback', 'fff0' in pg.text_content('#log'))
     b.close()
 
-    # 3. Drop mid-session → auto reconnect
-    b, pg, errs = page_with(p, {'dropAfter': 20})
+    # 4. Dropped link mid-scan → reconnect + rescan
+    b, pg, errs = page_with(p, {'dropAfter': 40})
     pg.click('#connectBtn')
-    pg.wait_for_function("document.getElementById('log').textContent.includes('Reconnected') && document.getElementById('status').textContent.startsWith('Scanned')", timeout=25000)
-    st = pg.inner_text('#status')
-    if 'Reconnected' not in pg.text_content('#log'): print(pg.text_content('#log')[-2500:])
-    check('auto reconnect + rescan', 'Connection lost' in pg.text_content('#log') and 'P0171' in pg.inner_text('#codes'), st)
-    pg.click('#scanBtn'); pg.wait_for_function("document.getElementById('status').textContent.startsWith('Scanned')", timeout=15000)
-    check('scan after reconnect', True)
+    pg.wait_for_function("document.getElementById('log').textContent.includes('Reconnected') && " + SCANNED, timeout=40000)
+    check('auto reconnect + rescan', 'Connection lost' in pg.text_content('#log') and pg.inner_text('#dialValue') == 'Fail')
     check('no page errors (drop)', not errs, errs)
     b.close()
 
-    # 4. Car not answering
+    # 5. Car not answering
     b, pg, errs = page_with(p, {'noCar': True})
     pg.click('#connectBtn'); pg.wait_for_function("document.getElementById('status').classList.contains('err')", timeout=40000)
-    st = pg.inner_text('#status')
-    check('no-car message', 'key to ON' in st, st)
+    check('no-car message', 'key to ON' in pg.inner_text('#status'), pg.inner_text('#status'))
     check('back to connect', pg.is_visible('#connectBtn'))
     b.close()
 
-    # 5. User cancels picker
+    # 6. Cancelled picker
     b, pg, errs = page_with(p, {'cancel': True})
     pg.click('#connectBtn'); pg.wait_for_timeout(500)
-    st = pg.inner_text('#status'); check('cancel message', 'Show all devices' in st, st)
+    check('cancel message', 'Show all devices' in pg.inner_text('#status'))
     b.close()
 
-    # 6. Demo still works
+    # 7. Demo
     b, pg, errs = page_with(p)
-    pg.click('#demoBtn'); pg.wait_for_selector('#verdict .big')
-    check('demo', 'FAIL' in pg.inner_text('#verdict'))
-    check('demo not saved to history', not pg.is_visible('#historyCard'))
+    pg.click('#demoBtn'); pg.wait_for_function(SCANNED, timeout=10000)
+    check('demo', pg.inner_text('#dialValue') == 'Fail' and pg.is_visible('#demoNote'))
+    tab(pg, 'live'); pg.click('#liveBtn'); pg.wait_for_timeout(1200)
+    check('demo live', pg.inner_text('#gRpmV') != '—')
+    check('demo not saved to history', pg.locator('#history li').count() == 0)
+    check('no page errors (demo)', not errs, errs)
     b.close()
 
 print(f"\n{sum(r for _, r in results)}/{len(results)} passed")

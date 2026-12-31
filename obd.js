@@ -131,7 +131,110 @@ const PIDS = {
   "30": { label: "Warm-ups since cleared", unit: "", dec: (b) => b[0] },
   "31": { label: "Miles since cleared", unit: "mi", dec: (b) => kmToMi(b[0] * 256 + b[1]) },
   "42": { label: "Computer voltage", unit: "V", dec: (b) => Math.round((b[0] * 256 + b[1]) / 100) / 10 },
+  "0E": { label: "Timing advance", unit: "°", dec: (b) => Math.round((b[0] / 2 - 64) * 10) / 10 },
+  "11": { label: "Throttle position", unit: "%", dec: (b) => Math.round(b[0] * 100 / 255) },
+  "14": { label: "O2 B1 sensor 1", unit: "V", dec: (b) => Math.round(b[0] / 200 * 1000) / 1000 },
+  "15": { label: "Rear O2 B1 (after cat)", unit: "V", dec: (b) => Math.round(b[0] / 200 * 1000) / 1000 },
+  "18": { label: "O2 B2 sensor 1", unit: "V", dec: (b) => Math.round(b[0] / 200 * 1000) / 1000 },
+  "19": { label: "Rear O2 B2 (after cat)", unit: "V", dec: (b) => Math.round(b[0] / 200 * 1000) / 1000 },
+  "1F": { label: "Engine run time", unit: "s", dec: (b) => b[0] * 256 + b[1] },
+  "2E": { label: "EVAP purge command", unit: "%", dec: (b) => Math.round(b[0] * 100 / 255) },
+  "2F": { label: "Fuel level", unit: "%", dec: (b) => Math.round(b[0] * 100 / 255) },
+  "33": { label: "Barometric pressure", unit: "kPa", dec: (b) => b[0] },
+  "34": { label: "Air-fuel ratio B1 (λ)", unit: "λ", dec: (b) => Math.round((b[0] * 256 + b[1]) * 2 / 65536 * 1000) / 1000 },
+  "38": { label: "Air-fuel ratio B2 (λ)", unit: "λ", dec: (b) => Math.round((b[0] * 256 + b[1]) * 2 / 65536 * 1000) / 1000 },
+  "3C": { label: "Catalyst temp B1", unit: "°F", dec: (b) => cToF((b[0] * 256 + b[1]) / 10 - 40) },
+  "3E": { label: "Catalyst temp B2", unit: "°F", dec: (b) => cToF((b[0] * 256 + b[1]) / 10 - 40) },
+  "44": { label: "Commanded λ", unit: "λ", dec: (b) => Math.round((b[0] * 256 + b[1]) * 2 / 65536 * 1000) / 1000 },
+  "45": { label: "Relative throttle", unit: "%", dec: (b) => Math.round(b[0] * 100 / 255) },
+  "46": { label: "Outside air temp", unit: "°F", dec: (b) => cToF(b[0] - 40) },
+  "49": { label: "Gas pedal position", unit: "%", dec: (b) => Math.round(b[0] * 100 / 255) },
+  "4C": { label: "Commanded throttle", unit: "%", dec: (b) => Math.round(b[0] * 100 / 255) },
 };
+
+// Reply length (data bytes) per PID — needed to split multi-PID replies.
+const PID_LEN = { "03": 2, "04": 1, "05": 1, "06": 1, "07": 1, "08": 1, "09": 1, "0C": 2, "0D": 1, "0E": 1, "0F": 1, "10": 2, "11": 1,
+  "14": 2, "15": 2, "18": 2, "19": 2, "1F": 2, "21": 2, "2E": 1, "2F": 1, "30": 1, "31": 2, "33": 1, "34": 4, "38": 4, "3C": 2, "3E": 2,
+  "42": 2, "44": 2, "45": 1, "46": 1, "49": 1, "4C": 1 };
+
+// Fuel system status (PID 03) as words
+function fuelLoop(raw) {
+  const b = pidBytes(raw, "01", "03");
+  if (!b) return null;
+  return ({ 1: "Open loop (warming up)", 2: "Closed loop", 4: "Open loop (load/decel)", 8: "Open loop (fault)", 16: "Closed loop (sensor fault)" })[b[0]] || null;
+}
+
+// Bitmask replies to 0100/0120/0140… and 0600/0620… → list of supported ids
+function parseSupport(raw, head, base) {
+  for (const msg of elmMessages(raw)) {
+    if (msg.indexOf(head) !== 0 || msg.length < head.length + 8) continue;
+    const bits = parseInt(msg.substr(head.length, 8), 16) >>> 0;
+    const out = [];
+    for (let i = 0; i < 32; i++) if (bits & (1 << (31 - i))) out.push((base + i + 1).toString(16).toUpperCase().padStart(2, "0"));
+    return out;
+  }
+  return [];
+}
+
+// Multi-PID reply ("41 0C xx xx 0D xx …") → { pid: bytes }. Returns null if it can't be split exactly.
+function splitMulti(raw, pids) {
+  if (isElmError(raw)) return null;
+  const want = new Set(pids);
+  const out = {};
+  for (const msg of elmMessages(raw)) {
+    if (msg.indexOf("41") !== 0) continue;
+    let i = 2;
+    while (i + 2 <= msg.length) {
+      const pid = msg.substr(i, 2), len = PID_LEN[pid];
+      if (!len || !want.has(pid)) return Object.keys(out).length ? out : null;
+      const hex = msg.substr(i + 2, len * 2);
+      if (hex.length < len * 2) return null;
+      out[pid] = hex.match(/../g).map((h) => parseInt(h, 16));
+      i += 2 + len * 2;
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+// ---------- Mode 06: on-board monitor test results ----------
+const MID_NAMES = {
+  "01": "O2 sensor B1 S1", "02": "O2 sensor B1 S2", "03": "O2 sensor B1 S3", "05": "O2 sensor B2 S1", "06": "O2 sensor B2 S2", "07": "O2 sensor B2 S3",
+  "21": "Catalyst bank 1", "22": "Catalyst bank 2", "31": "EGR / VVT bank 1", "32": "EGR / VVT bank 2", "35": "VVT bank 1", "36": "VVT bank 2",
+  "39": "EVAP cap off", "3A": "EVAP 0.090\" leak", "3B": "EVAP 0.040\" leak", "3C": "EVAP 0.020\" leak", "3D": "EVAP purge flow",
+  "41": "O2 heater B1 S1", "42": "O2 heater B1 S2", "45": "O2 heater B2 S1", "46": "O2 heater B2 S2",
+  "61": "Heated catalyst B1", "71": "Secondary air", "81": "Fuel system B1", "82": "Fuel system B2",
+  "A1": "Misfire, all cylinders", "A2": "Cylinder 1", "A3": "Cylinder 2", "A4": "Cylinder 3", "A5": "Cylinder 4", "A6": "Cylinder 5", "A7": "Cylinder 6",
+};
+function parseMode06(raw) {
+  if (isElmError(raw)) return [];
+  const tests = [];
+  for (const msg of elmMessages(raw)) {
+    if (msg.indexOf("46") !== 0) continue;
+    const d = msg.slice(2);
+    for (let i = 0; i + 18 <= d.length; i += 18) {
+      const r = d.substr(i, 18).match(/../g).map((h) => parseInt(h, 16));
+      const signed = r[2] >= 0x80;
+      const word = (hi, lo) => { const w = hi * 256 + lo; return signed && w > 32767 ? w - 65536 : w; };
+      const t = { mid: d.substr(i, 2), tid: d.substr(i + 2, 2), uas: r[2], value: word(r[3], r[4]), min: word(r[5], r[6]), max: word(r[7], r[8]) };
+      t.pass = t.value >= t.min && t.value <= t.max;
+      const span = t.max - t.min;
+      // How far the value sits from the nearer limit, as a share of the allowed range
+      t.margin = span > 0 ? Math.round((Math.min(t.value - t.min, t.max - t.value) / span) * 100) : null;
+      tests.push(t);
+    }
+  }
+  return tests;
+}
+// Pull per-cylinder misfire counts out of Mode 06 results (TID 0B = 10-cycle average, 0C = current/last cycle)
+function misfireCounts(tests) {
+  const cyl = [];
+  for (let n = 1; n <= 6; n++) {
+    const mid = "A" + (n + 1);
+    const cur = tests.find((t) => t.mid === mid && t.tid === "0C"), avg = tests.find((t) => t.mid === mid && t.tid === "0B");
+    if (cur || avg) cyl.push({ cyl: n, current: cur ? cur.value : null, average: avg ? avg.value : null });
+  }
+  return cyl;
+}
 
 function decodePid(raw, mode, pid) {
   const b = pidBytes(raw, mode, pid);
@@ -410,18 +513,72 @@ class ElmBle {
     this.log(`Protocol ${dp} (${this.isCan ? "CAN" : "older"})`);
   }
 
+  // ---- Capability discovery (run once per connection) ----
+  async discover() {
+    const caps = { pids: new Set(), mids: [], ecus: [] };
+    // Which computers answer? Headers on for one request.
+    try {
+      await this.send("ATH1");
+      const r = await this.query("0100", 4000);
+      for (const line of String(r).toUpperCase().split(/[\r\n]+/)) {
+        const m = line.replace(/\s/g, "").match(/^(7E[8-F]|18DAF1[0-9A-F]{2})/);
+        if (m && !caps.ecus.includes(m[1])) caps.ecus.push(m[1]);
+      }
+    } catch (e) { if (e.code === "disconnected") throw e; }
+    finally { try { await this.send("ATH0"); } catch {} }
+    // Supported PIDs, 01–60, following each block's "next block supported" bit
+    for (const base of ["00", "20", "40", "60"]) {
+      let list = [];
+      try { list = parseSupport(await this.query("01" + base, 3000), "41" + base, parseInt(base, 16)); } catch (e) { if (e.code === "disconnected") throw e; }
+      list.forEach((p) => caps.pids.add(p));
+      const next = (parseInt(base, 16) + 0x20).toString(16).toUpperCase().padStart(2, "0");
+      if (!list.includes(next)) break;
+    }
+    // Supported Mode 06 monitor IDs
+    for (const base of ["00", "20", "40", "60", "80", "A0"]) {
+      let list = [];
+      try { list = parseSupport(await this.send("06" + base, 3000), "46" + base, parseInt(base, 16)); } catch (e) { if (e.code === "disconnected") throw e; }
+      caps.mids.push(...list.filter((m) => parseInt(m, 16) % 0x20 !== 0));
+      const next = (parseInt(base, 16) + 0x20).toString(16).toUpperCase().padStart(2, "0");
+      if (!list.includes(next)) break;
+    }
+    // Fast polling: "0100 1" asks the adapter to stop waiting after the first answer.
+    try { this.countSuffix = /4100/.test((await this.send("01001", 2000)).replace(/\s/g, "")); } catch { this.countSuffix = false; }
+    this.multiPid = this.isCan; // verified on first live read, falls back automatically
+    this.caps = caps;
+    this.log(`Found ${caps.ecus.length || "?"} module(s), ${caps.pids.size} sensors, ${caps.mids.length} self-tests. Fast polling ${this.countSuffix ? "on" : "off"}.`);
+    return caps;
+  }
+
   async readPid(pid, mode = "01") {
     try { return decodePid(await this.query(mode + pid + (mode === "02" ? "00" : ""), 3000), mode, pid); }
     catch (e) { if (e.code === "disconnected") throw e; return null; }
   }
 
-  async scan() {
+  async scan(onStep) {
+    const step = (n) => { try { onStep && onStep(n); } catch {} };
+    step(1);
     const statusRaw = await this.query("0101");
     const stored = parseDtcs(await this.query("03", 8000), "43", this.isCan);
     const pending = parseDtcs(await this.query("07", 8000), "47", this.isCan);
     let permanent = [];
     try { permanent = parseDtcs(await this.send("0A", 8000), "4A", this.isCan); } catch (e) { if (e.code === "disconnected") throw e; }
 
+    // Which module set each code (only when more than one module answers)
+    const source = {};
+    const ecus = (this.caps && this.caps.ecus) || [];
+    if (ecus.length > 1 && /^7E/.test(ecus[0])) {
+      try {
+        for (const ecu of ecus) {
+          await this.send("ATCRA" + ecu);
+          const mine = [...parseDtcs(await this.send("03", 5000), "43", this.isCan), ...parseDtcs(await this.send("07", 5000), "47", this.isCan)];
+          mine.forEach((c) => (source[c] = ecu));
+        }
+      } catch (e) { if (e.code === "disconnected") throw e; }
+      finally { try { await this.send("ATAR"); } catch {} }
+    }
+
+    step(2);
     const drive = { warmups: await this.readPid("30"), miles: await this.readPid("31"), milMiles: await this.readPid("21") };
     const rpm = await this.readPid("0C");
 
@@ -430,6 +587,7 @@ class ElmBle {
     if (voltage == null) voltage = await this.readPid("42");
 
     // Freeze frame: the engine conditions when the stored code was set
+    step(3);
     let freeze = null;
     if (stored.length) {
       const f = {};
@@ -440,18 +598,52 @@ class ElmBle {
       if (Object.keys(f).length) freeze = f;
     }
 
+    step(4);
+    let tests = [];
+    const mids = (this.caps && this.caps.mids) || [];
+    for (const mid of mids) {
+      try { tests.push(...parseMode06(await this.send("06" + mid, 4000))); } catch (e) { if (e.code === "disconnected") throw e; }
+    }
+    let loop = null;
+    try { loop = fuelLoop(await this.query("0103", 3000)); } catch (e) { if (e.code === "disconnected") throw e; }
+
     if (!this.vin) {
       try { this.vin = parseVin(await this.send("0902", 5000)); } catch (e) { if (e.code === "disconnected") throw e; }
     }
 
-    return { status: parseStatus(statusRaw), codes: { stored, pending, permanent }, drive, rpm, voltage, freeze, vin: this.vin || null, at: Date.now() };
+    return { status: parseStatus(statusRaw), codes: { stored, pending, permanent }, drive, rpm, voltage, freeze, vin: this.vin || null, at: Date.now(),
+      source, ecus, tests, misfire: misfireCounts(tests), loop, sensors: this.caps ? this.caps.pids.size : null };
+  }
+
+  // Every live sensor the car supports, in the order the screen shows them
+  livePids() {
+    const order = ["0C", "05", "0D", "06", "07", "08", "09", "10", "0F", "11", "0E", "04", "14", "15", "18", "19", "34", "38", "44", "3C", "3E", "2E", "2F", "45", "49", "4C", "46", "33", "1F", "42"];
+    const sup = this.caps && this.caps.pids.size ? this.caps.pids : null;
+    return order.filter((p) => PIDS[p] && (!sup || sup.has(p)));
   }
 
   async live() {
+    const pids = this.livePids();
     const out = {};
-    for (const pid of ["0C", "05", "0D", "06", "07", "08", "09", "10", "0F"]) {
-      const v = await this.readPid(pid);
-      if (v != null) out[pid] = v;
+    const suffix = this.countSuffix ? "1" : "";
+    if (this.multiPid) {
+      for (let i = 0; i < pids.length; i += 6) {
+        const group = pids.slice(i, i + 6);
+        let got = null;
+        try { got = splitMulti(await this.send("01" + group.join("") + suffix, 3000), group); }
+        catch (e) { if (e.code === "disconnected") throw e; }
+        if (!got || Object.keys(got).length < group.length) {
+          if (i === 0 && !got) { this.multiPid = false; this.log("Multi-sensor requests not supported, switching to one at a time"); break; }
+        }
+        for (const p in got) { try { const v = PIDS[p].dec(got[p]); if (Number.isFinite(v)) out[p] = v; } catch {} }
+      }
+      if (this.multiPid) return out;
+    }
+    for (const pid of pids) {
+      try {
+        const v = decodePid(await this.send("01" + pid + suffix, 2000), "01", pid);
+        if (v != null) out[pid] = v;
+      } catch (e) { if (e.code === "disconnected") throw e; }
     }
     return out;
   }
@@ -466,5 +658,6 @@ class ElmBle {
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 if (typeof module !== "undefined") {
-  module.exports = { elmMessages, parseDtcs, parseStatus, decodeDtc, smogVerdict, decodePid, parseVin, parseAtrv, PIDS };
+  module.exports = { elmMessages, parseDtcs, parseStatus, decodeDtc, smogVerdict, decodePid, parseVin, parseAtrv, PIDS,
+    parseSupport, splitMulti, parseMode06, misfireCounts, fuelLoop };
 }

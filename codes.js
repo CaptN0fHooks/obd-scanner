@@ -352,3 +352,16 @@ function describeUnknown(code) {
 function lookupCode(code) {
   return CODES[code] ? { ...CODES[code], known: true } : { ...describeUnknown(code), known: false };
 }
+
+// DIY difficulty, from a shop's point of view
+const DIFFICULTY = {
+  easy: { label: "Easy DIY", detail: "Basic hand tools, usually under an hour." },
+  moderate: { label: "Moderate DIY", detail: "Needs specific tools (sensor socket, scan data) and a few hours." },
+  shop: { label: "Shop job", detail: "Special tools, heavy labor, or internal engine/transmission work." },
+};
+(() => {
+  const set = (level, list) => list.split(" ").forEach((c) => CODES[c] && (CODES[c].d = level));
+  set("easy", "P0440 P0442 P0455 P0456 P0100 P0101 P0102 P0103 P0110 P0112 P0113 P0505 P0506 P0507 P2111 P2112 P2119 P0560 P0562 P0351 P0352 P0353 P0354 P0355 P0356 P0301 P0302 P0303 P0304 P0305 P0306 P0011 P0012 P0021 P0022");
+  set("moderate", "P0010 P0020 P0031 P0032 P0051 P0052 P0037 P0038 P0057 P0058 P0136 P0137 P0138 P0156 P0157 P0158 P2195 P2196 P2197 P2198 P0125 P0128 P0115 P0117 P0118 P0171 P0174 P0172 P0175 P0441 P0446 P2401 P2402 P2419 P2420 P0335 P0340 P0345 P0420 P0430 P0300 P2118 P2135");
+  set("shop", "P0016 P0018 P0325 P0330 P0327 P0328 P0332 P0333 P0087 P0191 P0606 P0700 P0705 P0710 P0711 P0715 P0720 P0741 P0770 P0500");
+})();

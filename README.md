@@ -9,6 +9,10 @@ A simple OBD2 code reader for a 2007 Lexus IS250. Runs in the browser and talks 
 - VIN, battery/charging voltage check
 - Share report (text it to a shop), scan history on the phone
 - Clear codes, with a readiness-reset warning
+- Self-test results (Mode 06): misfire counts per cylinder, catalyst and O2 test margins
+- Module discovery with per-module code attribution, supported-sensor discovery (30+ sensors)
+- Fast live data: batched multi-sensor requests + response-count polling, session recording to CSV
+- Guided repair checklists and DIY difficulty for each code
 - Connection hardening: filtered adapter picker, channel probing, fast CAN init, timeout recovery, auto-reconnect + rescan
 - Installable, works offline; demo mode
 
@@ -32,5 +36,6 @@ Don't pair the adapter in Android's Bluetooth settings. Chrome connects to it di
 - `obd.js` – Bluetooth transport + OBD2 parsing
 - `codes.js` – trouble code library
 - `sw.js`, `manifest.json` – offline + install
+- `fonts/` – Barlow (SIL Open Font License), self-hosted for offline use
 
 Codes point to likely causes, not guaranteed fixes. Confirm before buying parts.

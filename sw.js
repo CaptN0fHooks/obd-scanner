@@ -1,6 +1,8 @@
 // Offline support: the app works in a garage with no signal once it's been opened once.
-const CACHE = "is250-scanner-v3";
-const FILES = ["./", "index.html", "app.js", "obd.js", "codes.js", "manifest.json", "icon-192.png", "icon-512.png"];
+const CACHE = "is250-scanner-v5";
+const FILES = ["./", "index.html", "app.js", "obd.js", "codes.js", "manifest.json", "icon-192.png", "icon-512.png",
+  "fonts/barlow-latin-400-normal.woff2", "fonts/barlow-latin-500-normal.woff2", "fonts/barlow-latin-600-normal.woff2",
+  "fonts/barlow-latin-700-normal.woff2", "fonts/barlow-condensed-latin-600-normal.woff2", "fonts/barlow-condensed-latin-700-normal.woff2"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
