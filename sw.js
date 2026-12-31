@@ -1,5 +1,5 @@
 // Offline support: the app works in a garage with no signal once it's been opened once.
-const CACHE = "is250-scanner-v2";
+const CACHE = "is250-scanner-v3";
 const FILES = ["./", "index.html", "app.js", "obd.js", "codes.js", "manifest.json", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {

@@ -2,10 +2,15 @@
 
 A simple OBD2 code reader for a 2007 Lexus IS250. Runs in the browser and talks to a Bluetooth LE ELM327 adapter (tested target: Vgate iCar Pro BLE 4.0).
 
-- Plain-English trouble codes with causes ranked in the order worth checking
-- California smog readiness check (check engine light + readiness monitors)
-- Clear codes, with a warning about readiness reset
-- Demo mode with sample data
+- Plain-English trouble codes (stored, pending, permanent) with causes ranked in the order worth checking
+- California smog verdict + readiness monitors, with drive progress since codes were cleared
+- Freeze frame (engine conditions when the light came on) with a fuel-trim read-out
+- Live data: RPM, coolant, speed, fuel trims (both banks), MAF, intake temp
+- VIN, battery/charging voltage check
+- Share report (text it to a shop), scan history on the phone
+- Clear codes, with a readiness-reset warning
+- Connection hardening: filtered adapter picker, channel probing, fast CAN init, timeout recovery, auto-reconnect + rescan
+- Installable, works offline; demo mode
 
 ## Use on Android (Galaxy S26+)
 Works in **Chrome** on Android, no extra apps needed. Samsung Internet may not support Bluetooth, so use Chrome.
@@ -17,10 +22,15 @@ Works in **Chrome** on Android, no extra apps needed. Samsung Internet may not s
 
 Don't pair the adapter in Android's Bluetooth settings. Chrome connects to it directly.
 
+## Tests
+- `node tests/unit.js` – parser/decoder unit tests
+- `python3 tests/e2e.py` – full end-to-end run in headless Chromium (Playwright) against `tests/sim.js`, a simulated Vgate iCar Pro BLE on a CAN-bus IS250: connect, scan, live data, clear, channel fallback, dropped connection, car not answering, cancelled picker, demo
+
 ## Files
 - `index.html` – layout and styles
 - `app.js` – UI logic
 - `obd.js` – Bluetooth transport + OBD2 parsing
 - `codes.js` – trouble code library
+- `sw.js`, `manifest.json` – offline + install
 
 Codes point to likely causes, not guaranteed fixes. Confirm before buying parts.

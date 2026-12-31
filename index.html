@@ -72,8 +72,25 @@
 
   details.log { margin-top: 24px; color: var(--dim); font-size: 13px; }
   details.log pre { white-space: pre-wrap; word-break: break-all; background: #0a0b0d; border: 1px solid var(--line); border-radius: 10px; padding: 10px; max-height: 300px; overflow: auto; font-size: 12px; }
-  .hidden { display: none; }
+  .hidden { display: none !important; }
   .demo-banner { text-align: center; font-size: 13px; color: var(--warn); margin-top: 6px; }
+
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 15px; }
+  .row:first-of-type { border-top: 0; }
+  .row span:last-child { text-align: right; }
+  .mini .row { font-size: 14px; padding: 6px 0; }
+  .btnrow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .btnrow .btn { margin: 0; }
+  .btn.alt { background: #23272e; color: var(--text); font-size: 16px; }
+  .link { display: block; text-align: center; color: var(--accent); font-size: 14px; margin: -2px 0 8px; text-decoration: none; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .tile { background: #1f232a; border-radius: 12px; padding: 10px 8px; text-align: center; }
+  .tv { font: 700 20px/1.2 inherit; font-family: inherit; font-variant-numeric: tabular-nums; }
+  .tl { font-size: 11px; color: var(--dim); margin-top: 2px; }
+  .hint { font-size: 14px; color: #c9ced6; margin-top: 10px; }
+  .card-head { display: flex; justify-content: space-between; align-items: baseline; }
+  .card-head button { background: none; border: 0; color: var(--dim); font-size: 13px; }
+  body.busy .btn:not(.ghost) { opacity: .55; pointer-events: none; }
 </style>
 </head>
 <body>
@@ -83,9 +100,23 @@
 </header>
 
 <button id="connectBtn" class="btn">Connect to adapter</button>
-<button id="scanBtn" class="btn hidden">Scan car</button>
-<div id="status" class="status">Plug in the adapter, turn the key to ON, then tap Connect.</div>
+<a id="showAll" class="link" href="#">Adapter not in the list? Show all devices</a>
+<div id="connectedBtns" class="hidden">
+  <button id="scanBtn" class="btn">Scan car</button>
+  <div class="btnrow">
+    <button id="liveBtn" class="btn alt">Live data</button>
+    <button id="shareBtn" class="btn alt">Share report</button>
+  </div>
+  <button id="disconnectBtn" class="btn ghost">Disconnect</button>
+</div>
+<div id="status" class="status" role="status" aria-live="polite">Plug in the adapter, turn the key to ON, then tap Connect.</div>
 <div id="demoBanner" class="demo-banner hidden">Demo mode — sample data, not your car</div>
+
+<div id="liveCard" class="card hidden">
+  <h2>Live data</h2>
+  <div id="live" class="grid"></div>
+  <div id="liveHint" class="hint"></div>
+</div>
 
 <div id="results" class="hidden">
   <div id="verdict" class="card verdict"></div>
@@ -100,7 +131,17 @@
     <div id="monitors"></div>
   </div>
 
+  <div class="card">
+    <h2>Vehicle</h2>
+    <div id="vehicle"></div>
+  </div>
+
   <button id="clearBtn" class="btn danger hidden">Clear codes…</button>
+</div>
+
+<div id="historyCard" class="card hidden">
+  <div class="card-head"><h2>Recent scans</h2><button id="clearHistory">Clear</button></div>
+  <div id="history"></div>
 </div>
 
 <button id="installBtn" class="btn ghost hidden">Install app on home screen</button>
