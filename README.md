@@ -7,12 +7,15 @@ A simple OBD2 code reader for a 2007 Lexus IS250. Runs in the browser and talks 
 - Clear codes, with a warning about readiness reset
 - Demo mode with sample data
 
-## Use on iPhone
-iPhone browsers (Safari, Chrome) can't use Bluetooth. Open the page in **Bluefy** (free in the App Store).
+## Use on Android (Galaxy S26+)
+Works in **Chrome** on Android, no extra apps needed. Samsung Internet may not support Bluetooth, so use Chrome.
 
-1. Plug the adapter into the OBD2 port (under the dash, driver's side).
-2. Turn the key to ON (or start the engine).
-3. Open the app in Bluefy → **Connect to adapter** → pick it from the list (usually `IOS-Vlink`).
+1. Turn on Bluetooth. Chrome needs the **Nearby devices** permission (Settings → Apps → Chrome → Permissions).
+2. Plug the adapter into the OBD2 port (under the dash, driver's side) and turn the key to ON.
+3. Open the app in Chrome → **Connect to adapter** → pick it from the list (`IOS-Vlink`, `Android-Vlink` or `V-LINK`).
+4. Tap **Install app on home screen** (or Chrome menu → *Add to Home screen*). It then opens full-screen and works offline.
+
+Don't pair the adapter in Android's Bluetooth settings. Chrome connects to it directly.
 
 ## Files
 - `index.html` – layout and styles

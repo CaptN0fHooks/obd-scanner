@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0e1013">
 <title>IS250 Scanner</title>
 <style>
@@ -28,7 +29,9 @@
     display: block; width: 100%; border: 0; border-radius: 14px; padding: 18px;
     font-family: inherit; font-weight: 600; font-size: 18px; line-height: 1; color: #fff; background: var(--accent); margin: 10px 0;
   }
-  .btn:active { opacity: .8; }
+  .btn:active { opacity: .8; transform: scale(.99); }
+  .btn { min-height: 56px; }
+  body { overscroll-behavior-y: contain; }
   .btn:disabled { opacity: .45; }
   .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--dim); font-size: 15px; padding: 14px; }
   .btn.danger { background: transparent; border: 1px solid #5a2a2a; color: var(--fail); font-size: 15px; padding: 14px; }
@@ -100,6 +103,7 @@
   <button id="clearBtn" class="btn danger hidden">Clear codes…</button>
 </div>
 
+<button id="installBtn" class="btn ghost hidden">Install app on home screen</button>
 <button id="demoBtn" class="btn ghost">Try demo (no adapter needed)</button>
 
 <details class="log">

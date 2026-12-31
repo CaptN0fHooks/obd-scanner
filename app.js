@@ -22,27 +22,77 @@ function setConnected(on, name) {
   $("scanBtn").classList.toggle("hidden", !on);
 }
 
+let knownDevice = null; // adapter Chrome remembers from last time
+
+// Keep the screen on while talking to the car
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && "wakeLock" in navigator && !wakeLock) wakeLock = await navigator.wakeLock.request("screen");
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { wakeLock = null; }
+}
+function buzz(pattern) { if (navigator.vibrate) navigator.vibrate(pattern); }
+
+function friendlyError(e) {
+  const msg = e.message || String(e);
+  if (e.name === "NotFoundError") {
+    if (/cancel/i.test(msg)) return "No adapter picked.";
+    if (/adapter|not available|unavailable/i.test(msg)) return "Bluetooth is off. Turn it on in Quick Settings and try again.";
+    return "No adapter found. Make sure it's plugged in, the key is ON, and Bluetooth is on.";
+  }
+  if (e.name === "SecurityError" || e.name === "NotAllowedError") {
+    return "Chrome isn't allowed to use Bluetooth. Go to Settings → Apps → Chrome → Permissions and allow 'Nearby devices' (and Location if asked).";
+  }
+  return msg;
+}
+
 $("connectBtn").onclick = async () => {
   demo = false; $("demoBanner").classList.add("hidden");
   $("connectBtn").disabled = true;
+  await keepAwake(true);
   try {
     elm = new ElmBle(log);
-    elm.onDisconnect = () => { setConnected(false); setStatus("Adapter disconnected.", true); log("Disconnected"); };
-    setStatus("Pick your adapter in the list (often named IOS-Vlink, V-LINK or OBDLink)…");
-    const name = await elm.connect();
+    elm.onDisconnect = () => { setConnected(false); keepAwake(false); setStatus("Adapter disconnected. Tap Reconnect.", true); log("Disconnected"); buzz(200); };
+    setStatus(knownDevice ? `Reconnecting to ${knownDevice.name || "adapter"}…` : "Pick your adapter in the list (often named IOS-Vlink, Android-Vlink, V-LINK or OBDLink)…");
+    let name;
+    try {
+      name = await elm.connect(knownDevice);
+    } catch (e) {
+      if (!knownDevice) throw e;
+      log("Remembered adapter didn't answer, opening picker: " + e.message);
+      knownDevice = null; updateConnectLabel();
+      name = await elm.connect();
+    }
+    knownDevice = elm.device; updateConnectLabel();
     setStatus("Talking to the car…");
     await elm.init();
     setConnected(true, name);
     setStatus("Connected. Scanning…");
     await runScan();
   } catch (e) {
-    log("Error: " + e.message);
-    setStatus(e.name === "NotFoundError" ? "No adapter picked." : e.message, true);
+    log("Error: " + e.name + " " + e.message);
+    setStatus(friendlyError(e), true);
+    buzz([80, 60, 80]);
     if (elm) elm.disconnect();
   } finally {
     $("connectBtn").disabled = false;
   }
 };
+
+function updateConnectLabel() {
+  $("connectBtn").textContent = knownDevice ? `Reconnect to ${knownDevice.name || "adapter"}` : "Connect to adapter";
+}
+
+// Chrome can remember the adapter so you don't have to pick it every time (when supported)
+(async () => {
+  try {
+    if (navigator.bluetooth && navigator.bluetooth.getDevices) {
+      const devs = await navigator.bluetooth.getDevices();
+      if (devs.length) { knownDevice = devs[0]; updateConnectLabel(); log(`Remembered adapter: ${knownDevice.name}`); }
+    }
+  } catch {}
+})();
 
 $("scanBtn").onclick = () => runScan();
 
@@ -50,14 +100,17 @@ async function runScan() {
   $("scanBtn").disabled = true;
   setStatus("Scanning…");
   try {
+    await keepAwake(true);
     const r = demo ? demoData() : await elm.scan();
-    render(r);
+    const level = render(r);
+    buzz(level === "fail" ? [120, 80, 120] : level === "pass" ? 60 : [60, 60]);
     setStatus(`Scanned at ${new Date().toLocaleTimeString()}`);
   } catch (e) {
     log("Scan error: " + e.message);
     setStatus("Scan failed: " + e.message, true);
   } finally {
     $("scanBtn").disabled = false;
+    keepAwake(false);
   }
 }
 
@@ -89,6 +142,7 @@ function render({ status, codes }) {
     : `<div class="empty">No monitor data.</div>`;
 
   $("clearBtn").classList.toggle("hidden", !list.length);
+  return v.level;
 }
 
 function codeHtml(code, tag) {
@@ -152,5 +206,24 @@ function demoData() {
 }
 
 if (!navigator.bluetooth) {
-  setStatus("This browser can't use Bluetooth. On iPhone, open this page in Bluefy. You can still try the demo.");
+  setStatus("This browser can't use Bluetooth. Open this page in Chrome (Samsung Internet may not work). You can still try the demo.", true);
 }
+
+// Offline support + install to home screen
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js").catch((e) => log("Offline mode unavailable: " + e.message));
+}
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  $("installBtn").classList.remove("hidden");
+});
+$("installBtn").onclick = async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  $("installBtn").classList.add("hidden");
+};
+window.addEventListener("appinstalled", () => $("installBtn").classList.add("hidden"));

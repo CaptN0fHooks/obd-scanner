@@ -138,12 +138,25 @@ class ElmBle {
     this.onDisconnect = null;
   }
 
-  async connect() {
-    if (!navigator.bluetooth) throw new Error("This browser can't use Bluetooth. On iPhone, open this page in the Bluefy app.");
-    this.device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
+  // Pass a previously paired device to skip the picker (Chrome remembers it).
+  async connect(knownDevice) {
+    if (!navigator.bluetooth) throw new Error("This browser can't use Bluetooth. Open this page in Chrome.");
+    if (navigator.bluetooth.getAvailability && !(await navigator.bluetooth.getAvailability())) {
+      throw new Error("Bluetooth is off. Swipe down from the top of the screen and turn on Bluetooth.");
+    }
+    this.device = knownDevice || (await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES }));
     this.device.addEventListener("gattserverdisconnected", () => this.onDisconnect && this.onDisconnect());
     this.log(`Connecting to ${this.device.name || "adapter"}…`);
-    const server = await this.device.gatt.connect();
+    let server;
+    for (let attempt = 1; ; attempt++) {
+      // Android's Bluetooth stack sometimes fails the first GATT connect; a retry usually works.
+      try { server = await this.device.gatt.connect(); break; }
+      catch (e) {
+        if (attempt >= 3) throw new Error("Couldn't connect to the adapter. Make sure it's plugged in and the key is ON, then try again.");
+        this.log(`Connect attempt ${attempt} failed (${e.message}), retrying…`);
+        await new Promise((r) => setTimeout(r, 700));
+      }
+    }
 
     for (const uuid of BLE_SERVICES) {
       let svc;
@@ -214,6 +227,7 @@ class ElmBle {
     const dp = (await this.send("ATDPN")).replace(/[^0-9A-F]/gi, "").toUpperCase().replace(/^A/, "");
     this.isCan = ["6", "7", "8", "9", "A"].includes(dp[0]);
     this.log(`Protocol ${dp} (${this.isCan ? "CAN" : "older"})`);
+    this.dp = dp;
   }
 
   async scan() {
