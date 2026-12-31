@@ -385,6 +385,7 @@ function render(r) {
   }
   $("drive").innerHTML = dr.length ? dr.map(([k, val]) => `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(val)}</span></div>`).join("") : `<div class="empty">Not reported by the car.</div>`;
 
+  renderPlan(r);
   $("misfire").innerHTML = misfireHtml(r);
   $("tests").innerHTML = testsHtml(r);
 
@@ -436,6 +437,66 @@ function misfireHtml(r) {
     : "No misfires counted on this drive.";
   return `<div class="mis">${bars}</div><p class="hint" style="margin:10px 0 12px">${esc(note)} Cylinders 1, 3, 5 are on the passenger side, 2, 4, 6 on the driver side.</p>`;
 }
+
+// ---------- Smog checklist + repair plan ----------
+const PKEY = "is250.plan.v1";
+function loadPlanTicks() { try { return JSON.parse(localStorage.getItem(PKEY)) || {}; } catch { return {}; } }
+function savePlanTicks(t) { try { localStorage.setItem(PKEY, JSON.stringify(t)); } catch {} }
+const EXT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>';
+let lastPlan = null;
+function renderPlan(r) {
+  const plan = buildSmogPlan(r);
+  lastPlan = plan;
+  const icon = { pass: "✓", fail: "✕", warn: "!", manual: "" };
+  $("smogChecks").innerHTML = plan.checks.map((c) => `<div class="chk ${c.state}"><span class="ic" aria-label="${c.state}">${icon[c.state]}</span>
+    <span class="t">${esc(c.label)}${c.state === "manual" ? ' <span style="color:var(--dim);font-weight:400">(check yourself)</span>' : ""}</span><span class="d">${esc(c.detail || "")}</span></div>`).join("");
+  $("planWrap").classList.remove("hidden");
+  drawPlanSteps();
+}
+function drawPlanSteps() {
+  const plan = lastPlan; if (!plan) return;
+  const ticks = loadPlanTicks();
+  const open = new Set([...document.querySelectorAll(".step.open")].map((x) => x.dataset.id));
+  const total = plan.steps.length, done = plan.steps.filter((s) => ticks[s.id]).length;
+  const repairs = plan.steps.filter((s) => s.phase !== "Verify and test").length;
+  $("planBanner").className = "plan-banner " + (plan.ready ? "ready" : "todo");
+  $("planBanner").innerHTML = plan.ready
+    ? `<b>Ready for smog</b>Everything the station checks by computer passes. Run through the prep step before you go.`
+    : `<b>${repairs} step${repairs === 1 ? "" : "s"} to smog ready</b>Work down the list in order. Each step explains what's wrong, how to fix it, and links to repair guides. ${done} of ${total} checked off.
+       <div class="progress"><i style="width:${total ? (done / total) * 100 : 0}%"></i></div>`;
+  let html = "", phase = "";
+  for (const s of plan.steps) {
+    if (s.phase !== phase) { phase = s.phase; html += `<div class="phase">${esc(phase)}</div>`; }
+    const meta = [s.codes ? s.codes.map((c) => c.kind === "pending" ? "pending" : "stored").filter((v, i, a) => a.indexOf(v) === i).join(" + ") + " code" + (s.codes.length > 1 ? "s" : "") : null,
+      s.advisory ? "No code yet" : null,
+      s.difficulty ? DIFFICULTY[s.difficulty].label : null, s.time].filter(Boolean).join(", ");
+    html += `<div class="step${ticks[s.id] ? " done" : ""}${open.has(s.id) ? " open" : ""}" data-id="${esc(s.id)}">
+      <div class="step-head">
+        <input type="checkbox" aria-label="Mark step ${s.n} done" ${ticks[s.id] ? "checked" : ""}>
+        <button class="step-tap" aria-expanded="${open.has(s.id)}"><div class="step-n">Step ${s.n}</div><div class="step-t">${esc(s.title)}</div>${meta ? `<div class="step-m">${esc(meta)}</div>` : ""}</button>
+        <button class="chev" aria-hidden="true" tabindex="-1">›</button>
+      </div>
+      <div class="step-body">
+        <p>${esc(s.why)}</p>
+        ${s.how && s.how.length ? `<ol>${s.how.map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
+        ${s.note ? `<div class="note">${esc(s.note)}</div>` : ""}
+        ${s.links && s.links.length ? `<div class="links">${s.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}${EXT}</a>`).join("")}</div>` : ""}
+      </div>
+    </div>`;
+  }
+  $("plan").innerHTML = html;
+  document.querySelectorAll(".step").forEach((el) => {
+    const toggle = () => { el.classList.toggle("open"); el.querySelector(".step-tap").setAttribute("aria-expanded", el.classList.contains("open")); };
+    el.querySelector(".step-tap").onclick = toggle;
+    el.querySelector(".chev").onclick = toggle;
+    el.querySelector("input").onchange = (e) => {
+      const t = loadPlanTicks();
+      if (e.target.checked) t[el.dataset.id] = true; else delete t[el.dataset.id];
+      savePlanTicks(t); drawPlanSteps();
+    };
+  });
+}
+$("resetPlan").onclick = () => { savePlanTicks({}); drawPlanSteps(); };
 
 function battState(r) {
   if (r.voltage == null) return { word: "", cls: "" };

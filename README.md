@@ -3,6 +3,7 @@
 A simple OBD2 code reader for a 2007 Lexus IS250. Runs in the browser and talks to a Bluetooth LE ELM327 adapter (tested target: Vgate iCar Pro BLE 4.0).
 
 - Plain-English trouble codes (stored, pending, permanent) with causes ranked in the order worth checking
+- Smog checklist (pass/fail for every requirement) and a step-by-step repair plan: fixes in shop order with repair-guide links, code clearing, per-monitor drive cycles, verification and test prep
 - California smog verdict + readiness monitors, with drive progress since codes were cleared
 - Freeze frame (engine conditions when the light came on) with a fuel-trim read-out
 - Live data: RPM, coolant, speed, fuel trims (both banks), MAF, intake temp
@@ -35,6 +36,7 @@ Don't pair the adapter in Android's Bluetooth settings. Chrome connects to it di
 - `app.js` – UI logic
 - `obd.js` – Bluetooth transport + OBD2 parsing
 - `codes.js` – trouble code library
+- `smogplan.js` – smog checklist + repair plan builder
 - `sw.js`, `manifest.json` – offline + install
 - `fonts/` – Barlow (SIL Open Font License), self-hosted for offline use
 

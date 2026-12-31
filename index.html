@@ -246,6 +246,45 @@
   .quality b { display: block; font: 700 17px/1.1 var(--cond); }
   .quality span { font-size: 12px; color: var(--dim); }
   .pill .bars { height: 12px; gap: 2px; } .pill .bars i { width: 3px; }
+
+  /* smog checklist + repair plan */
+  .chk { display: grid; grid-template-columns: 26px 1fr; gap: 2px 12px; padding: 11px 0; border-top: 1px solid var(--rule); }
+  .chk:first-child { border-top: 0; }
+  .chk .ic { grid-row: span 2; width: 24px; height: 24px; border-radius: 50%; display: grid; place-content: center; font: 700 14px/1 Barlow, sans-serif; margin-top: 1px; }
+  .chk.pass .ic { background: rgba(61,220,151,.16); color: var(--ok); }
+  .chk.fail .ic { background: rgba(255,84,104,.16); color: var(--fault); }
+  .chk.warn .ic { background: rgba(255,194,61,.16); color: var(--watch); }
+  .chk.manual .ic { border: 2px solid var(--rule); color: var(--dim); }
+  .chk .t { font-weight: 600; font-size: 15px; }
+  .chk .d { font-size: 13px; color: var(--dim); }
+  .plan-banner { border-radius: 16px; padding: 14px 16px; margin: 14px 0 0; font-size: 15px; }
+  .plan-banner b { display: block; font: 700 20px/1.2 var(--cond); margin-bottom: 2px; }
+  .plan-banner.ready { background: rgba(61,220,151,.12); } .plan-banner.ready b { color: var(--ok); }
+  .plan-banner.todo { background: rgba(255,138,31,.10); } .plan-banner.todo b { color: var(--needle); }
+  .progress { height: 8px; border-radius: 4px; background: var(--panel-2); overflow: hidden; margin: 10px 0 4px; }
+  .progress i { display: block; height: 100%; background: var(--ok); width: 0; transition: width .4s; }
+  .phase { font: 700 17px/1.2 var(--cond); color: var(--glow); margin: 20px 2px 8px; }
+  .step { background: var(--panel); border-radius: 14px; margin-bottom: 10px; overflow: hidden; }
+  .step-head { display: grid; grid-template-columns: 24px 1fr 22px; gap: 12px; align-items: start; padding: 14px; }
+  .step-head input { appearance: none; -webkit-appearance: none; width: 24px; height: 24px; border: 2px solid var(--dim); border-radius: 7px; margin: 1px 0 0; display: grid; place-content: center; cursor: pointer; }
+  .step-head input:checked { background: var(--ok); border-color: var(--ok); }
+  .step-head input:checked::after { content: ""; width: 11px; height: 6px; border: solid #062517; border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg) translate(1px, -1px); }
+  .step-tap { background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
+  .step-n { font: 700 13px var(--cond); color: var(--needle); }
+  .step-t { font-weight: 600; font-size: 15px; line-height: 1.35; }
+  .step-m { font-size: 13px; color: var(--dim); margin-top: 3px; }
+  .step.done .step-t { color: var(--dim); text-decoration: line-through; }
+  .step .chev { transition: transform .2s; text-align: center; color: var(--dim); font-size: 22px; line-height: 1; cursor: pointer; background: none; border: 0; padding: 0; }
+  .step.open .chev { transform: rotate(90deg); }
+  .step-body { display: none; padding: 0 14px 16px 50px; font-size: 15px; }
+  .step.open .step-body { display: block; }
+  .step-body p { margin: 0 0 10px; color: #C8D6EE; }
+  .step-body ol { margin: 0; padding-left: 20px; } .step-body li { margin: 6px 0; }
+  .step-body .note { margin-top: 12px; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .links a { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border-radius: 10px; background: var(--panel-2); color: var(--glow); font-size: 14px; font-weight: 500; text-decoration: none; }
+  .links a svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; }
+  .sub { font: 700 17px/1.2 var(--cond); color: var(--glow); margin: 26px 2px 4px; }
 </style>
 </head>
 <body>
@@ -368,6 +407,14 @@
       <svg viewBox="0 0 140 140" id="ring" aria-hidden="true"></svg>
       <div><div class="ring-v" id="ringV">No data</div><div class="ring-l" id="ringL">Scan the car to check readiness.</div></div>
     </div>
+    <h3>Smog checklist</h3>
+    <div id="smogChecks" class="panel"><div class="empty">Scan the car to see what passes and what doesn't.</div></div>
+    <div id="planWrap" class="hidden">
+      <div id="planBanner" class="plan-banner"></div>
+      <div id="plan"></div>
+      <button id="resetPlan" class="btn btn-line" style="margin-top:6px">Uncheck all steps</button>
+    </div>
+    <div class="sub">Details</div>
     <h3>Monitors</h3>
     <div id="monitors" class="panel"><div class="empty">No data yet.</div></div>
     <h3>Drive progress since codes were cleared</h3>
@@ -406,6 +453,7 @@
 
 <script src="codes.js"></script>
 <script src="obd.js"></script>
+<script src="smogplan.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -22,3 +22,21 @@ eq(o.decodePid('NO DATA\r>','01','0C'),null,'pid nodata');
 eq(o.parseVin('014\r0:4902014A5448\r1:424B3236325837\r2:32303132333435\r>'),'JTHBK262X72012345','vin can');
 eq(o.parseAtrv('12.6V\r>'),12.6,'atrv');
 eq(o.smogVerdict({mil:false,monitors:[{name:'Catalytic converter',ready:false}]},{stored:[],pending:[],permanent:[]},{warmups:3,miles:40}).detail.includes('3 warm-ups and 40 miles'),true,'progress text');
+// ---- smog plan ----
+{
+  const vm2 = require('vm'), fs2 = require('fs'), path2 = require('path'), c2 = {}; vm2.createContext(c2);
+  for (const f of ['codes.js', 'obd.js', 'smogplan.js']) vm2.runInContext(fs2.readFileSync(path2.join(__dirname, '..', f), 'utf8'), c2);
+  const P = (r) => vm2.runInContext('buildSmogPlan(' + JSON.stringify(r) + ')', c2);
+  const fail = { status: { mil: true, monitors: [{ name: 'Catalytic converter', ready: true }, { name: 'Fuel vapor (EVAP)', ready: false }] },
+    codes: { stored: ['P0420', 'P0171', 'P0174'], pending: [], permanent: [] }, voltage: 12.6, rpm: 0 };
+  const p = P(fail);
+  eq(p.ready, false, 'plan: not ready');
+  eq(p.steps[0].title.startsWith('Fix P0171 and P0174'), true, 'plan: lean pair merged and first');
+  eq(p.steps.findIndex((s) => /P0420/.test(s.title)) > 0, true, 'plan: converter after fuel trim');
+  eq(p.steps.some((s) => s.links.some((l) => /arb\.ca\.gov/.test(l.url))), true, 'plan: CARB link on converter');
+  eq(p.steps.filter((s) => /^mon-/.test(s.id)).length, 2, 'plan: all monitors to re-set after clear');
+  const ok = P({ status: { mil: false, monitors: [{ name: 'Catalytic converter', ready: true }] }, codes: { stored: [], pending: [], permanent: [] } });
+  eq(ok.ready && ok.steps.length === 1 && ok.steps[0].id === 'prep', true, 'plan: ready → prep only');
+  const weak = P({ status: { mil: false, monitors: [] }, codes: { stored: [], pending: [], permanent: [] }, voltage: 11.8, rpm: 0 });
+  eq(weak.steps[0].id, 'battery', 'plan: weak battery first');
+}
