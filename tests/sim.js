@@ -99,7 +99,7 @@
             }
             SIM.count = (SIM.count || 0) + 1;
             if (SIM.dropAfter && SIM.count === SIM.dropAfter) setTimeout(() => device._drop(), 10);
-          }, 15);
+          }, SIM.latency || 15);
         }
       },
     };

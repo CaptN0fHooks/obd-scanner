@@ -144,6 +144,43 @@ function drawRing(monitors) {
 drawRing([]);
 
 // =====================================================================
+// Connection strip: phone → adapter → car, plus link-quality bars
+// =====================================================================
+const STAGES = {
+  idle:     { w: ["", ""], n: ["", "", ""], t: "Not connected", s: "Bluetooth adapter not linked yet" },
+  picking:  { w: ["busy", ""], n: ["on", "busy", ""], t: "Choose your adapter", s: "Pick it from Chrome's list" },
+  linking:  { w: ["busy", ""], n: ["on", "busy", ""], t: "Connecting to adapter", s: "Opening the Bluetooth link" },
+  adapter:  { w: ["on", "busy"], n: ["on", "on", "busy"], t: "Adapter connected", s: "Talking to the car" },
+  car:      { w: ["on", "on"], n: ["on", "on", "on"], t: "Connected to car", s: "" },
+  nocar:    { w: ["on", "bad"], n: ["on", "on", "bad"], t: "Car not answering", s: "Turn the key to ON" },
+  lost:     { w: ["bad", ""], n: ["on", "bad", ""], t: "Connection lost", s: "Reconnecting…" },
+  demo:     { w: ["", ""], n: ["", "", ""], t: "Demo mode", s: "Sample data, no adapter" },
+};
+let stage = "idle";
+function setStage(key, sub) {
+  stage = key;
+  const st = STAGES[key];
+  ["w1", "w2"].forEach((id, i) => $(id).setAttribute("class", "wire " + st.w[i]));
+  ["n0", "n1", "n2"].forEach((id, i) => $(id).setAttribute("class", "node " + st.n[i]));
+  $("stage").firstChild.textContent = st.t;
+  $("stageSub").textContent = sub ?? st.s;
+  if (key === "idle" || key === "demo" || key === "picking") setBars(null);
+}
+function setBars(q) {
+  const b = q ? q.bars : 0;
+  $("qBars").dataset.b = b; $("pillBars").dataset.b = b;
+  $("pillBars").classList.toggle("hidden", !q || !q.n);
+  if (!q || !q.n) { $("qWord").textContent = "—"; $("qSub").textContent = "Link quality"; return; }
+  $("qWord").textContent = q.word;
+  $("qSub").textContent = [q.ms != null ? `${q.ms} ms` : null, q.drops ? `${q.drops} dropped` : "no drops"].filter(Boolean).join(", ");
+}
+function carSub() {
+  const n = elm && elm.caps ? elm.caps.ecus.length : 0;
+  const s = elm && elm.caps ? elm.caps.pids.size : 0;
+  return n ? `${n} module${n > 1 ? "s" : ""}, ${s} sensors` : "Ready to scan";
+}
+
+// =====================================================================
 // Connection
 // =====================================================================
 function setConnected(on, name) {
@@ -174,28 +211,38 @@ async function connectFlow(showAll) {
   try {
     elm = new ElmBle(log);
     elm.onDisconnect = onAdapterLost;
+    elm.onLink = (q) => { if (stage !== "idle" && stage !== "demo") setBars(q); };
     let device = knownDevice && !showAll ? knownDevice : null, name;
     if (device) {
+      setStage("linking");
       setStatus(`Reconnecting to ${device.name || "adapter"}…`);
       try { name = await elm.connect(device); }
       catch (e) { log("Remembered adapter didn't answer: " + e.message); knownDevice = null; updateConnectLabel(); device = null; }
     }
     if (!device) {
+      setStage("picking");
       setStatus("Pick your adapter. It's usually called IOS-Vlink, Android-Vlink or V-LINK.");
       device = await elm.pickDevice(showAll);
+      setStage("linking");
+      $("adLabel").textContent = device.name || "Adapter";
       name = await elm.connect(device);
     }
+    $("adLabel").textContent = name;
+    $("connText").textContent = name;
+    setStage("adapter");
     knownDevice = device; updateConnectLabel();
     setStatus("Talking to the car…");
     await elm.init();
     setStatus("Checking what your car supports…");
     await elm.discover();
+    setStage("car", carSub());
     setConnected(true, name);
     log(`Ready (${elm.isCan ? "CAN" : "protocol " + elm.protocol})`);
     await doScan();
   } catch (e) {
     log("Error: " + (e.name || "") + " " + e.message);
     showSteps(null);
+    setStage(e.code === "nocar" ? "nocar" : "idle");
     setStatus(friendlyError(e), true);
     buzz([80, 60, 80]);
     if (elm) elm.disconnect();
@@ -208,6 +255,7 @@ async function onAdapterLost(byUser) {
   setConnected(false);
   if (byUser || demo) return;
   log("Connection lost");
+  setStage("lost");
   if (reconnecting) return;
   reconnecting = true;
   setStatus("Connection lost. Reconnecting…", true);
@@ -216,11 +264,13 @@ async function onAdapterLost(byUser) {
     await sleep(1000);
     await elm.reconnect();
     setConnected(true, elm.device.name || "adapter");
+    setStage("car", carSub());
     setStatus("Reconnected.");
     log("Reconnected");
     if (scanInterrupted) { scanInterrupted = false; await waitIdle(); exclusive(doScan); }
   } catch (e) {
     log("Reconnect failed: " + e.message);
+    setStage("lost", "Check the plug, then tap Reconnect");
     setStatus("Adapter disconnected. Check it's plugged in, then tap Reconnect.", true);
   } finally { reconnecting = false; }
 }
@@ -228,7 +278,7 @@ async function onAdapterLost(byUser) {
 $("connectBtn").onclick = () => exclusive(() => connectFlow(false));
 $("showAll").onclick = () => exclusive(() => connectFlow(true));
 $("scanBtn").onclick = () => exclusive(doScan);
-$("disconnectBtn").onclick = () => { stopLive(); if (elm) elm.disconnect(); setConnected(false); setStatus("Disconnected."); };
+$("disconnectBtn").onclick = () => { stopLive(); if (elm) elm.disconnect(); setConnected(false); setStage("idle"); setStatus("Disconnected."); };
 
 (async () => {
   try {
@@ -627,6 +677,7 @@ $("demoBtn").onclick = () => exclusive(async () => {
   demo = true;
   $("demoNote").classList.remove("hidden");
   setConnected(false);
+  setStage("demo");
   await doScan();
 });
 async function demoScan() {

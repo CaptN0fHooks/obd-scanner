@@ -329,6 +329,25 @@ class ElmBle {
     this.onDisconnect = null;
     this.userDisconnect = false;
     this._onValue = (e) => this._onData(e.target.value);
+    this.samples = []; // last 20 replies: { ms, ok }
+    this.onLink = null;
+  }
+
+  // Link quality from what we can actually measure: reply time and dropped requests.
+  _sample(ms, ok) {
+    this.samples.push({ ms, ok });
+    if (this.samples.length > 20) this.samples.shift();
+    if (this.onLink) { try { this.onLink(this.linkStats()); } catch {} }
+  }
+  linkStats() {
+    const s = this.samples;
+    if (!s.length) return { bars: 0, ms: null, drops: 0, n: 0, word: "No data" };
+    const okMs = s.filter((x) => x.ok).map((x) => x.ms).sort((a, b) => a - b);
+    const ms = okMs.length ? okMs[Math.floor(okMs.length / 2)] : null;
+    const drops = s.filter((x) => !x.ok).length, rate = drops / s.length;
+    let bars = ms == null ? 1 : ms < 150 ? 4 : ms < 300 ? 3 : ms < 600 ? 2 : 1;
+    if (rate > 0.25) bars = 1; else if (rate > 0.1) bars = Math.min(bars, 2);
+    return { bars, ms, drops, n: s.length, word: ["No link", "Weak", "Fair", "Good", "Strong"][bars] };
   }
 
   get connected() { return !!(this.device && this.device.gatt.connected && this.tx); }
@@ -455,14 +474,19 @@ class ElmBle {
         };
       });
       this.log(`→ ${cmd}`);
+      const t0 = performance.now();
+      // Resets and protocol searches are slow by design; they'd skew the link reading.
+      const measure = cmd !== "ATZ" && timeoutMs <= 6000;
       try {
         await this._write(cmd + "\r");
         const out = await reply;
+        if (measure) this._sample(Math.round(performance.now() - t0), true);
         const clean = out.replace(new RegExp("^\\s*" + cmd.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), ""); // drop echo
         this.log(`← ${clean.replace(/[\r\n]+/g, " ").trim()}`);
         return clean;
       } catch (e) {
         this.log(`✕ ${cmd}: ${e.message}`);
+        if (measure && e.code !== "disconnected") this._sample(timeoutMs, false);
         if (e.code === "timeout" && this.tx) {
           try { await this._write("\r"); await sleep(300); } catch {}
           this.buf = "";

@@ -36,6 +36,11 @@ with sync_playwright() as p:
     check('modules listed', 'Engine computer' in veh and 'Transmission computer' in veh, veh.replace('\n', ' | '))
     check('fuel loop', 'Closed loop' in veh)
     check('badge', pg.inner_text('#codeBadge') == '3')
+    check('strip: connected to car', pg.inner_text('#stage').startswith('Connected to car') and '2 modules' in pg.inner_text('#stage'), pg.inner_text('#stage').replace('\n', ' | '))
+    check('strip: all links green', pg.evaluate("['w1','w2'].every(id => document.getElementById(id).classList.contains('on'))"))
+    check('link quality strong', pg.get_attribute('#qBars', 'data-b') == '4' and pg.inner_text('#qWord') == 'Strong', pg.inner_text('#qSub'))
+    check('pill bars shown', pg.is_visible('#pillBars'))
+    check('adapter name on strip', pg.text_content('#adLabel') == 'IOS-Vlink')
     pg.screenshot(path=os.path.join(OUT, 'e2e-overview.png'), full_page=True)
     tab(pg, 'codes'); codes = pg.inner_text('#codes')
     check('codes', all(c in codes for c in ['P0171', 'P0174', 'P0420']))
@@ -74,6 +79,15 @@ with sync_playwright() as p:
     check('codes gone', 'No trouble codes' in pg.inner_text('#codes'))
     tab(pg, 'history'); check('history', pg.locator('#history li').count() >= 2)
     check('no page errors (main)', not errs, errs)
+    pg.click('.tabs [data-tab=overview]'); pg.click('#disconnectBtn'); pg.wait_for_timeout(200)
+    check('strip resets on disconnect', pg.inner_text('#stage').startswith('Not connected') and pg.get_attribute('#qBars', 'data-b') == '0')
+    b.close()
+
+    # 1b. Slow link → bars drop
+    b, pg, errs = page_with(p, {'latency': 380})
+    pg.click('#connectBtn'); pg.wait_for_function(SCANNED, timeout=90000)
+    check('slow link shows Fair', pg.inner_text('#qWord') == 'Fair' and pg.get_attribute('#qBars', 'data-b') == '2', pg.inner_text('#qWord') + ' ' + pg.inner_text('#qSub'))
+    pg.screenshot(path=os.path.join(OUT, 'e2e-slowlink.png'))
     b.close()
 
     # 2. Adapter without multi-PID or count suffix → graceful fallback
@@ -95,6 +109,7 @@ with sync_playwright() as p:
     pg.click('#connectBtn')
     pg.wait_for_function("document.getElementById('log').textContent.includes('Reconnected') && " + SCANNED, timeout=40000)
     check('auto reconnect + rescan', 'Connection lost' in pg.text_content('#log') and pg.inner_text('#dialValue') == 'Fail')
+    check('strip back to connected', pg.inner_text('#stage').startswith('Connected to car'))
     check('no page errors (drop)', not errs, errs)
     b.close()
 
@@ -102,6 +117,7 @@ with sync_playwright() as p:
     b, pg, errs = page_with(p, {'noCar': True})
     pg.click('#connectBtn'); pg.wait_for_function("document.getElementById('status').classList.contains('err')", timeout=40000)
     check('no-car message', 'key to ON' in pg.inner_text('#status'), pg.inner_text('#status'))
+    check('strip: car not answering', pg.inner_text('#stage').startswith('Car not answering') and pg.evaluate("document.getElementById('w2').classList.contains('bad')"))
     check('back to connect', pg.is_visible('#connectBtn'))
     b.close()
 
@@ -115,6 +131,7 @@ with sync_playwright() as p:
     b, pg, errs = page_with(p)
     pg.click('#demoBtn'); pg.wait_for_function(SCANNED, timeout=10000)
     check('demo', pg.inner_text('#dialValue') == 'Fail' and pg.is_visible('#demoNote'))
+    check('strip: demo', pg.inner_text('#stage').startswith('Demo mode'))
     tab(pg, 'live'); pg.click('#liveBtn'); pg.wait_for_timeout(1200)
     check('demo live', pg.inner_text('#gRpmV') != '—')
     check('demo not saved to history', pg.locator('#history li').count() == 0)
